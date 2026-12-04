@@ -493,15 +493,19 @@ What we currently believe, with evidence. Newest first. Never delete — retract
 4. **Invariant sync.** Each rule file's invariants equal its doc's Invariants block.
 5. **Budgets** within limits; routing rows = existing docs, one-to-one.
 6. **Evidence.** Every ADOPT has ≥3 seeds; every FINDINGS claim cites an EXP that still stands.
-7. **Instruction audit.** Run `/doctor prompt-audit` (Claude Code v2.1.283+). It flags instructions
-   written for older models, references to missing files or commands, and files that contradict
-   each other, and changes nothing until you apply its proposals. After a major model release, look
-   harder at "written for older models": a rule that worked around an old model's mistake is now
-   just overhead. Never apply a proposal that weakens a stop point or the eval freeze (or this project's
-   equivalent freeze rule) without the human's OK.
-8. **Auto memory** (`/memory`): delete any entry that states a fact with a repo home (status,
-   scores, verdicts, budget, deadlines) or points at a moved/deleted file. Keep pointers and
-   machine-specific notes only.
+7. **Instruction audit (the human runs it).** Claude can't invoke built-in slash commands, so ask
+   the human to run `/doctor prompt-audit` (Claude Code v2.1.283+) and paste its report. It flags
+   instructions written for older models, references to missing files or commands, and files that
+   contradict each other, and changes nothing until its proposals are applied. Go through the
+   proposals with the human and apply the ones they accept. After a major model release, look harder
+   at "written for older models": a rule that worked around an old model's mistake is now just
+   overhead. Never apply a proposal that weakens a stop point or the eval freeze (or this project's
+   equivalent freeze rule) without the human's OK. If the human can't run it now, log the step as
+   "pending: prompt-audit" in the Audit Log; never record it as done without the report.
+8. **Auto memory.** Read the files in auto memory's directory (`~/.claude/projects/<project>/memory/`,
+   the same files the human sees in `/memory`) and delete any entry that states a fact with a repo
+   home (status, scores, verdicts, budget, deadlines) or points at a moved/deleted file. Keep pointers
+   and machine-specific notes only.
 Record the audit date and anything fixed in the Audit Log below.
 
 ## Audit Log

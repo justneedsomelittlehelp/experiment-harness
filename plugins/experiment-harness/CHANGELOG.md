@@ -2,6 +2,14 @@
 
 Versions of the `experiment-harness` skill.
 
+### v0.1.6
+
+- **The human runs `/doctor prompt-audit`.** Claude can't invoke built-in slash commands, so audit
+  step 7 now has Claude ask the human to run it and paste the report, then review the proposals
+  together. Without the report the step is logged as "pending: prompt-audit", never as done.
+- **Auto memory is read from its files.** The audit, retraction and migration steps point at
+  `~/.claude/projects/<project>/memory/` instead of telling Claude to open `/memory`.
+
 ### v0.1.5
 
 - **Doc-drift hook covers submissions.** The template's prompt gains a submission/leaderboard event

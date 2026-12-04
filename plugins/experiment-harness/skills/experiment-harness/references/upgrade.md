@@ -60,7 +60,7 @@ series of evals, audits and retractions.
 9b. **Stop hook:** if `.claude/settings.json` has project-harness's doc-drift `Stop` hook, show it to
    the human and offer to replace it with this harness's version (`templates.md` § Doc-drift Stop
    hook) or remove it. Edit only that `Stop` entry; keep every other setting in the file.
-10. **Memory pass:** review auto memory (`/memory`) with the human. Entries that state facts now
+10. **Memory pass:** read auto memory's files (`~/.claude/projects/<project>/memory/`) and review them with the human. Entries that state facts now
     homed in the harness (scores, stage status, "current best strategy") are deleted; pointer
     entries are rewritten in the `When <situation> → read <path> (<what's there>)` format and
     repointed. Pay special attention to numbers the history later retracted.
@@ -101,6 +101,7 @@ newer than the stamp.
 | v0.1.4 | Every rule glob matches at least one file (Glob tool) | For each that matches nothing, run the Reality Check items from the `arch-harness.md` template once, now. Don't add the section or the Pending line; the code already exists |
 | v0.1.4 | `.claude/settings.json` has the doc-drift `Stop` hook | Optional. Explain what it does and what it costs (SKILL Step 7c); add it only if the human agrees, merged into any existing settings file |
 | v0.1.5 | A repo with submissions or a ladder that has the doc-drift hook lists a submission event | Optional. Add the template's submission line to the hook prompt, pointed at where this repo records submissions |
+| v0.1.6 | Audit step 7 has the human run `/doctor prompt-audit`; step 8 reads auto memory's files directly | Replace steps 7 and 8 from the template; keep any project-specific wording the human added |
 
 ### Procedure
 
@@ -109,7 +110,7 @@ newer than the stamp.
    is asked, or recorded as `UNKNOWN — check <where>`.
 3. Patch additively: insert sections, never rewrite existing prose, never renumber EXPs or findings.
    If an existing section conflicts with the new template, show both and ask.
-4. **Memory pass** (for v0.1.1/v0.1.2 items): open `/memory`; delete entries stating facts with a
+4. **Memory pass** (for v0.1.1/v0.1.2 items): read the files in `~/.claude/projects/<project>/memory/`; delete entries stating facts with a
    repo home; rewrite pointers into the one-line format; remove pointers that duplicate routing rows.
 5. Run the full harness audit (`arch-harness.md`) once, since new anchors make the doc-rot check
    possible for the first time.

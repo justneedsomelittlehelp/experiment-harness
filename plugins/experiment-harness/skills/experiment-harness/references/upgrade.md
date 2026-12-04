@@ -100,6 +100,7 @@ newer than the stamp.
 | v0.1.4 | The `arch-harness.md` audit has 8 steps: Glob-tool glob check (step 3) and `/doctor prompt-audit` (step 7) | Replace steps 3 and 7 from the template and renumber the memory step to 8; keep any project-specific steps the human added |
 | v0.1.4 | Every rule glob matches at least one file (Glob tool) | For each that matches nothing, run the Reality Check items from the `arch-harness.md` template once, now. Don't add the section or the Pending line; the code already exists |
 | v0.1.4 | `.claude/settings.json` has the doc-drift `Stop` hook | Optional. Explain what it does and what it costs (SKILL Step 7c); add it only if the human agrees, merged into any existing settings file |
+| v0.1.5 | A repo with submissions or a ladder that has the doc-drift hook lists a submission event | Optional. Add the template's submission line to the hook prompt, pointed at where this repo records submissions |
 
 ### Procedure
 

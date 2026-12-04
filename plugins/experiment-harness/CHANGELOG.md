@@ -2,6 +2,13 @@
 
 Versions of the `experiment-harness` skill.
 
+### v0.1.5
+
+- **Doc-drift hook covers submissions.** The template's prompt gains a submission/leaderboard event
+  (its note already told you to drop it for a research playground, but the event itself was missing).
+- The audit's `/doctor prompt-audit` step names "this project's equivalent freeze rule", for repos
+  that freeze a pre-registration or a verification protocol instead of an eval protocol.
+
 ### v0.1.4
 
 Brings in project-harness v1.6.0, a pass against the Claude Code docs as of December 2026, adapted

@@ -1,6 +1,6 @@
 ---
 name: experiment-harness
-version: 0.1.4
+version: 0.1.5
 description: >
   Set up and run a research harness for experiment-driven projects — ML/prediction competitions,
   bot/agent competitions, and research playgrounds — where the human owns ideas and architecture

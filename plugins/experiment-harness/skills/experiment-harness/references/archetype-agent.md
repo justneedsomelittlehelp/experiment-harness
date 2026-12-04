@@ -56,8 +56,11 @@ on launch day; nothing from it is imported into `bots/`.
    spec makes compute clearly binding.
 3. Derive 3–5 domains from the spec (e.g. pathing, economy, combat, communication); propose `paths`
    globs; human confirms.
-4. Create domain docs, `arch-strategy.md` (starter baseline + first plan), domain rules.
-5. Wire the runner to the new engine; EXP-000 = starter vs. starter on all maps.
+4. Create domain docs, `arch-strategy.md` (starter baseline + first plan), domain rules. Their
+   globs are predictions until bot code exists: add the "Pending: Reality Check" line to CLAUDE.md
+   (SKILL Step 7b) and the Reality Check section to `arch-harness.md`.
+5. Wire the runner to the new engine; EXP-000 = starter vs. starter on all maps. Run the Reality
+   Check before logging its verdict.
 6. Add routing rows for the new docs, clear their Deferred Components entries, update `code-map.md`.
 
 ### Engine patch

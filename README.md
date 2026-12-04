@@ -33,7 +33,12 @@ experiments/
   LOG.md  EXP-NNN.md  INBOX.md  REJECTED.md  FINDINGS.md  COMPUTE.md
 eval/                      # locked metric implementation
 .claude/rules/             # eval-freeze, experiments, src-model, task-spec-sync, dependencies, code-map-sync, compute, harness (+ archetype)
+.claude/settings.json      # (optional) doc-drift Stop hook: catches verdicts, promotions and retractions the records missed
 ```
+
+If some rule globs describe code that doesn't exist yet (an empty repo, or a game not revealed yet),
+the harness schedules a one-time **Reality Check** at the end of EXP-000 that verifies them against
+the real tree.
 
 ## Archetypes
 
@@ -48,6 +53,26 @@ eval/                      # locked metric implementation
 ```
 
 Or copy `plugins/experiment-harness/skills/experiment-harness/` into `~/.claude/skills/`.
+
+### Updating
+
+The skill and the harnesses it created are updated separately. First get the new skill:
+
+```bash
+claude plugin marketplace update experiment-harness
+```
+
+```bash
+claude plugin update experiment-harness@experiment-harness
+```
+
+Or, inside a session, run `/plugin marketplace update experiment-harness`, then open `/plugin` →
+Installed → experiment-harness → Update now, and run `/reload-plugins` or start a new session. If you
+installed manually, copy the skill directory again.
+
+Then, in each project that already has a harness, start a session and say **"upgrade harness"**. The
+skill reads the version stamp in `arch-harness.md`, lists what's missing, and patches only after you
+confirm. It never overwrites your own content or renumbers experiments.
 
 ## Usage
 

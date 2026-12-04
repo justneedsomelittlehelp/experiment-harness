@@ -79,7 +79,8 @@ any run estimated above <threshold> (see `COMPUTE.md`).
   in "Where to Read". Never save experiment status, scores, verdicts, budget, deadlines or
   architecture details there — their homes are listed above.
 - Machine-specific paths and user preferences may go in auto memory; personal uncommitted notes →
-  `CLAUDE.local.md`. No root `MEMORY.md`. No `@imports` of long docs — use routing rows.
+  `CLAUDE.local.md`. No `MEMORY.md` in the repo (only auto memory's own index loads, and only its
+  first 200 lines). No `@imports` of long docs — use routing rows.
 
 ## Coding Rules
 
@@ -107,7 +108,12 @@ these need a deliberate decision:
 | New doc created | Routing row above (never before the file exists) |
 | Deadline within freeze window | Mode → FREEZE in Status |
 | Every ~10 EXPs or weekly | Harness audit (`arch-harness.md`) |
+
+**Pending: Reality Check.** Some rule globs describe the planned layout, not code. Run the Reality
+Check in `arch-harness.md` at the end of EXP-000, before logging its verdict; then delete this line.
 ```
+
+*Keep the "Pending: Reality Check" paragraph only if some rule glob matched no files at setup (SKILL Step 7b).*
 
 ---
 
@@ -480,11 +486,20 @@ What we currently believe, with evidence. Newest first. Never delete — retract
    gets believed. Start with `code-map.md`, then the docs that cite it.
 2. **Anchors match reality.** `code-map.md` matches the tree; `task-spec.md` verification date is
    recent and the engine/data version still matches the pin.
-3. **Rule globs** still match real paths; new directories are covered by some rule if they need one.
+3. **Rule globs.** Run each `paths` pattern from every file in `.claude/rules/` through the Glob
+   tool; zero matches means a dead rule — rewrite it for where the code actually is. New directories
+   that need a rule must fall under one. If a rule matches files but still seems not to load, an
+   `InstructionsLoaded` hook logs every instruction file that loads and why (`load_reason`).
 4. **Invariant sync.** Each rule file's invariants equal its doc's Invariants block.
 5. **Budgets** within limits; routing rows = existing docs, one-to-one.
 6. **Evidence.** Every ADOPT has ≥3 seeds; every FINDINGS claim cites an EXP that still stands.
-7. **Auto memory** (`/memory`): delete any entry that states a fact with a repo home (status,
+7. **Instruction audit.** Run `/doctor prompt-audit` (Claude Code v2.1.283+). It flags instructions
+   written for older models, references to missing files or commands, and files that contradict
+   each other, and changes nothing until you apply its proposals. After a major model release, look
+   harder at "written for older models": a rule that worked around an old model's mistake is now
+   just overhead. Never apply a proposal that weakens a stop point or the eval freeze without the
+   human's OK.
+8. **Auto memory** (`/memory`): delete any entry that states a fact with a repo home (status,
    scores, verdicts, budget, deadlines) or points at a moved/deleted file. Keep pointers and
    machine-specific notes only.
 Record the audit date and anything fixed in the Audit Log below.
@@ -500,8 +515,49 @@ once created.
 | Component | Create when |
 |---|---|
 
+## Reality Check (once, at the end of EXP-000 — only if some glob was planned)
+Until this runs, part of the harness describes a plan. Delete this section once it's done, along
+with the "Pending: Reality Check" line in CLAUDE.md, and add an Audit Log row.
+1. **Every rule glob matches real files.** Run each `paths` pattern in `.claude/rules/` through the
+   Glob tool. Zero matches → rewrite it for where the code actually went.
+2. **Every real source directory is covered.** Each top-level directory under `src/` (or the
+   archetype's equivalent) that a rule should guard falls under that rule's `paths`.
+3. **`code-map.md` describes what was built.** Entry points, directory map and key symbols match
+   the tree after EXP-000; nothing listed that doesn't exist.
+4. **Divergences are recorded.** Where the build departed from the layout confirmed at setup,
+   update the doc that described it; if it was a decision (not a slip in the plan), say why — in
+   `arch-foundations.md` for stack/layout choices. Changes to what the model *is* go to the human.
+5. **Routing rows point at real things.** Every row in CLAUDE.md "Where to Read" names a doc that
+   exists and covers that scenario.
+
 ## Retraction Procedure
 See skill `references/protocols.md` § Retraction.
+```
+
+---
+
+## Doc-drift Stop hook (`.claude/settings.json`)
+
+*SKILL Step 7c, only if the human agreed. Merge into an existing `.claude/settings.json` rather than
+replacing it. Drop events for components the harness doesn't have (e.g. the submission line for a
+research playground).*
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "prompt",
+            "timeout": 30,
+            "prompt": "You check whether a session left this experiment project's records out of date. Hook input: $ARGUMENTS\n\nIf stop_hook_active is true, respond {\"ok\": true}.\n\nOtherwise read last_assistant_message. Respond {\"ok\": false, \"reason\": \"...\"} only if it reports one of these events AND does not say the named file was updated:\n- An experiment result or verdict (ADOPT / REJECT / INCONCLUSIVE / PRELIMINARY) -> experiments/LOG.md row and the EXP file; REJECTED.md too if REJECT\n- A belief changed or a baseline promoted -> experiments/FINDINGS.md and the CLAUDE.md Status block\n- A claim or number retracted or corrected -> FINDINGS.md (strike with a warning marker, never delete), LOG.md, CLAUDE.md Status, and auto memory\n- A new idea or suggestion from Claude -> experiments/INBOX.md tagged [claude-suggestion], not code\n- Compute launched or spend changed -> experiments/COMPUTE.md\n- A library, runtime or export format added or changed -> docs/arch-foundations.md\n- The task spec, engine version or data changed -> docs/task-spec.md and the Spec Change procedure\n- A new doc created -> a routing row in CLAUDE.md\n\nThe reason must name the event and the file to update, in one sentence, and end with: if this was already handled or doesn't apply, say so in one line and stop.\n\nIn every other case (routine code edits, bug fixes, questions, explanations, experiments still running) respond {\"ok\": true}. When unsure, respond {\"ok\": true}."
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
 
 ---

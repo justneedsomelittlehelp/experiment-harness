@@ -22,6 +22,9 @@ series of evals, audits and retractions.
 | Other `architecture_docs/arch-*.md` | Keep; model docs become `arch-<component>.md` specs |
 | An eval log / model history doc (e.g. `experiments/MODEL_HISTORY.md`, `EVAL_*.md`) | Source for LOG, FINDINGS, REJECTED backfill |
 | `security_check/`, `Design.md` | Keep as-is if they still apply; not part of this harness |
+| `Harness version: 1.6.0` (or later) in `architecture_docs/arch-harness.md` | project-harness's stamp — replaced in step 11, never kept alongside ours |
+| A `Stop` hook in `.claude/settings.json` naming `roadmap/README.md` or `architecture_docs/` | project-harness's doc-drift hook — its events are wrong once the roadmap is archived (step 9b) |
+| `Status: PLANNED` in `arch-reference.md`; "Pending: Reality Check" in CLAUDE.md | project-harness's Reality Check never ran — the code exists now, so run it as part of step 3 |
 
 ### Procedure
 
@@ -31,7 +34,9 @@ series of evals, audits and retractions.
    at it, or move to `docs/`. Keeping in place is the default — fewer broken links. If
    `arch-reference.md` is kept, it plays the `code-map.md` role; don't create both.
 3. **Anchors**: build `task-spec.md` from the existing data/feature/label docs (UNKNOWN where not
-   verifiable). Run the doc-rot check on `arch-reference.md` and fix it before relying on it.
+   verifiable). Run the doc-rot check on `arch-reference.md` and fix it before relying on it. If it
+   still says `Status: PLANNED`, replace its planned tables with the real tree, delete the Status
+   line, and drop the "Pending: Reality Check" line from the old CLAUDE.md.
 4. **Reconstruct the eval protocol** from what the project actually does now (walk-forward folds,
    embargo, holdout period, seeds). Present it to the human for approval — this is the first time
    it becomes frozen.
@@ -50,12 +55,17 @@ series of evals, audits and retractions.
    and env var notes from the old file. Status block from the latest history section.
 9. **Rules:** add `eval-freeze`, `experiments`, `src-model`, `task-spec-sync`, `code-map-sync`,
    `compute`; keep the old `dependencies.md` and `reference-sync.md` if present (reference-sync
-   covers code-map-sync — keep one); update `harness.md`; keep domain rules whose globs still match.
+   covers code-map-sync — keep one); update `harness.md`; keep domain rules whose globs still match
+   (check each with the Glob tool).
+9b. **Stop hook:** if `.claude/settings.json` has project-harness's doc-drift `Stop` hook, show it to
+   the human and offer to replace it with this harness's version (`templates.md` § Doc-drift Stop
+   hook) or remove it. Edit only that `Stop` entry; keep every other setting in the file.
 10. **Memory pass:** review auto memory (`/memory`) with the human. Entries that state facts now
     homed in the harness (scores, stage status, "current best strategy") are deleted; pointer
     entries are rewritten in the `When <situation> → read <path> (<what's there>)` format and
     repointed. Pay special attention to numbers the history later retracted.
-11. Stamp `Harness version` in `arch-harness.md`, present the full plan (moves, backfilled rows, new
+11. Stamp `Harness version: experiment-harness v<X.Y.Z>` in `arch-harness.md`, replacing any
+    project-harness stamp (a bare `1.6.0` would later be misread as this skill's version). Present the full plan (moves, backfilled rows, new
     rules) → confirm → execute → commit `[harness] migrate to experiment-harness v<X.Y.Z>`.
 
 ### Don't
@@ -69,8 +79,12 @@ series of evals, audits and retractions.
 
 ### Detect the installed version
 
-Read `Harness version` in `docs/arch-harness.md`. If it's missing (repos from v0.1.0–v0.1.2 have no
-stamp), infer it from the table below — the first row whose check fails is where the upgrade starts.
+Read `Harness version` in `docs/arch-harness.md` — or `architecture_docs/arch-harness.md` in a
+repo migrated from project-harness that kept that folder in place. Only a stamp that says
+`experiment-harness v<X.Y.Z>` counts; a bare number is project-harness's, which means the repo was
+never migrated (→ § Migrate). If it's missing (repos from v0.1.0–v0.1.2 have no stamp), infer it
+from the table below — the first row whose check fails is where the upgrade starts. Apply only rows
+newer than the stamp.
 
 | Added in | Check | If missing, do |
 |---|---|---|
@@ -82,6 +96,10 @@ stamp), infer it from the table below — the first row whose check fails is whe
 | v0.1.3 | Every doc header has *Related docs*; arch-harness has the stamp, Audit Log and 7-step audit | Add the missing lines/sections without touching existing content |
 | v0.1.3 | Rule files that guard a doc mirror its Invariants block | Copy the doc's Invariants into the rule (or ask which one is right if they differ) |
 | v0.1.3 | CLAUDE.md routing table has rows for code-map and foundations; Delegation has the inline threshold | Add rows/lines; check the ≤120-line budget |
+| v0.1.4 | No harness doc says the auto memory index loads "in full"; CLAUDE.md Memory says "No `MEMORY.md` in the repo", not "No root `MEMORY.md`" | Correct to "first 200 lines or 25KB of auto memory's `MEMORY.md`" wherever it's stated; reword the Memory line |
+| v0.1.4 | The `arch-harness.md` audit has 8 steps: Glob-tool glob check (step 3) and `/doctor prompt-audit` (step 7) | Replace steps 3 and 7 from the template and renumber the memory step to 8; keep any project-specific steps the human added |
+| v0.1.4 | Every rule glob matches at least one file (Glob tool) | For each that matches nothing, run the Reality Check items from the `arch-harness.md` template once, now. Don't add the section or the Pending line; the code already exists |
+| v0.1.4 | `.claude/settings.json` has the doc-drift `Stop` hook | Optional. Explain what it does and what it costs (SKILL Step 7c); add it only if the human agrees, merged into any existing settings file |
 
 ### Procedure
 

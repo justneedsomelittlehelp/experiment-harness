@@ -1,6 +1,6 @@
 ---
 name: experiment-harness
-version: 0.1.3
+version: 0.1.4
 description: >
   Set up and run a research harness for experiment-driven projects — ML/prediction competitions,
   bot/agent competitions, and research playgrounds — where the human owns ideas and architecture
@@ -18,7 +18,7 @@ You are setting up (or operating) a harness for a project whose work is **testin
 building features. A task and its data (or a game engine) are given; the unit of progress is a
 logged experiment with a verdict, not a completed phase.
 
-This skill descends from `project-harness` (v1.5.0). It keeps that skill's context-engineering core
+This skill descends from `project-harness` (v1.6.0). It keeps that skill's context-engineering core
 — budgets, routing table, path-scoped rules, one home per fact, an anti-hallucination anchor — and
 replaces its phase roadmap with an experiment system, a frozen evaluation protocol, and a strict
 division of labor between the human and Claude.
@@ -101,12 +101,21 @@ the status block must stay a snapshot, never a diary.
 
 ### Context placement and auto memory
 
-Two surfaces load in full every session: `CLAUDE.md` and Claude Code's **auto memory** index
-(`~/.claude/projects/<project>/memory/`). The harness keeps both thin by giving every fact exactly
-one home in the repo — and auto memory is allowed to hold **pointers only**.
+Two surfaces load every session: `CLAUDE.md` (in full) and Claude Code's **auto memory** index
+(`~/.claude/projects/<project>/memory/MEMORY.md` — only its first 200 lines or 25KB, whichever comes
+first; topic files load on demand). Rule files without `paths` would load at launch too. The harness
+keeps all of it thin by giving every fact exactly one home in the repo — and auto memory is allowed
+to hold **pointers only**.
+
+A larger context window doesn't change this: long instruction files still reduce adherence, and
+sessions still get compacted. After `/compact`, only the root CLAUDE.md, unscoped rules and auto
+memory are reloaded; path-scoped rules come back only when Claude next reads a matching file. That's
+why conversational triggers (verdict reached, baseline promoted, claim retracted) stay in CLAUDE.md,
+and file-edit triggers live in path-scoped rules — each reloads at the moment it's needed.
 
 - **The harness creates no memory file.** Auto memory is Claude's own, machine-local channel; don't
-  structure it. Don't create a root `MEMORY.md` — Claude Code doesn't load it.
+  structure it. Don't create a `MEMORY.md` in the repo — Claude Code doesn't load one there (the
+  only `MEMORY.md` it loads is auto memory's own index).
 - **Pointers, not facts — written as a mini routing row.** Every memory entry uses one format:
   `When <situation> → read <path> (<what's there, one line>)`. Example:
   `When a result beats the baseline by a wide margin → read protocols.md § Leakage Audit (the 5 checks to run before logging ADOPT)`.
@@ -165,9 +174,9 @@ template exists for it** — read the template section first.
 
 | Situation | Mode |
 |---|---|
-| Empty or new repo (an existing non-harness CLAUDE.md is merged, not replaced) | **Setup** → Steps 1–8 |
-| Repo has a project-harness (`roadmap/`, `architecture_docs/`) | **Migrate** → `upgrade.md` § Migrate |
-| Repo has an experiment-harness older than this skill's version | **Upgrade** → `upgrade.md` § Self-upgrade |
+| Empty or new repo (an existing non-harness CLAUDE.md is merged, not replaced) | **Setup** → Steps 1–8 (incl. 7b, 7c) |
+| Repo has a project-harness (`roadmap/` + `architecture_docs/`, no `experiment-harness v…` stamp) | **Migrate** → `upgrade.md` § Migrate |
+| Repo has an experiment-harness older than this skill's version (stamp in `docs/` or, if migrated in place, `architecture_docs/arch-harness.md`) | **Upgrade** → `upgrade.md` § Self-upgrade |
 | Harness exists and the user asks for an operation | **Operate** → Step 9 |
 | Task spec, engine version or data changed | **Spec change** → `protocols.md` § Spec change |
 | Project ending or deadline passed | **Postmortem** → `protocols.md` § Postmortem |
@@ -240,8 +249,10 @@ Create `CLAUDE.md` (≤120 lines) from the template: one-line task, role contrac
 status block, stop points, memory rules, delegation. Create `docs/arch-harness.md` and stamp
 `Harness version: experiment-harness v<this skill's version>` in its header — upgrades detect from it. Tell the user once that auto memory is
 machine-local and pointer-only in this harness. Generate the standard rule set from `templates.md` § Rules
-plus the archetype's extra rules. Adjust every glob to the real tree — a glob that matches nothing
-is a rule that silently never fires. A rule that guards a doc mirrors that doc's Invariants block
+plus the archetype's extra rules. Adjust every glob to the real tree and check each with the Glob
+tool — a glob that matches nothing is a rule that silently never fires. Where the code doesn't exist
+yet (empty repo, or `src/models/` not written), the glob is a prediction from the layout the human
+confirms in Step 8: keep it, and schedule the Reality Check (Step 7b). A rule that guards a doc mirrors that doc's Invariants block
 exactly — the one duplication the harness accepts, because the two serve different retrieval paths;
 changing one means changing both in the same edit.
 
@@ -249,10 +260,55 @@ Deferred components (e.g. a game spec before launch day) get an entry in `arch-h
 Deferred Components with their trigger, and **no routing row until the file exists** — a row pointing
 at a missing file is worse than no row.
 
+### Step 7b: Schedule the Reality Check (only if some glob matched nothing)
+
+A rule glob written before its code exists is a guess, and predictions drift as soon as real code
+lands. A wrong glob fails silently: the rule never fires and nothing reports it, so left alone it
+goes unnoticed until the first harness audit, ~10 experiments later.
+
+If any rule glob matched zero files at setup, schedule one Reality Check for the moment the real
+structure first exists — the end of **EXP-000**, which is the first experiment that has to touch
+the data pipeline, model code, eval runner and submission path.
+
+1. Add a "Pending: Reality Check" line to the CLAUDE.md Harness Maintenance section (template), so
+   it stays in front of every session until it's done.
+2. Add `Reality Check before logging the verdict` to EXP-000's Eval Config.
+3. The procedure lives in `arch-harness.md` § Reality Check. When it's done, delete the section and
+   the Pending line, and add an Audit Log row.
+
+Skip this step when every glob already matched real files. For the agent archetype, the domain
+globs proposed on launch day are predictions too: re-add the Pending line then, and run the check at
+the end of the launch-day EXP-000 (`archetype-agent.md` § Launch day).
+
+→ **Template:** `templates.md` § Harness maintenance doc (Reality Check section) and § CLAUDE.md
+(Harness Maintenance).
+
+### Step 7c: Doc-drift Stop hook (optional — ask the human)
+
+The rules cover file edits. What's still left to memory are the conversational events: a verdict
+reached, a baseline promoted, a claim retracted, an idea of Claude's raised mid-turn. No file edit
+marks those moments, so no rule fires; they rely on Claude remembering CLAUDE.md's Harness
+Maintenance table at the end of a long turn, which is where experiment bookkeeping gets lost.
+
+A `prompt`-type Stop hook closes most of that gap. When Claude finishes responding, it makes one
+small model call with no tools, reads Claude's final message (`last_assistant_message`), and blocks
+the stop once if that message reports one of those events without saying the owning file was
+updated. It checks `stop_hook_active`, so it nudges at most once per turn.
+
+**Ask before adding it.** It's committed project config and costs one background model call at the
+end of every turn. Recommend it for projects that run many experiments over weeks; skip it for a
+weekend contest. Its blind spot: it only sees the final message, so an event Claude never
+summarized goes unnoticed.
+
+→ **Template:** `templates.md` § Doc-drift Stop hook. It goes in the project's committed
+`.claude/settings.json`; if that file exists, merge the `Stop` entry into its `hooks` object, never
+overwrite it. Drop events for components the harness doesn't have.
+
 ### Step 8: Present and confirm
 
 Before creating files, show: archetype, directory tree, eval protocol summary, the baseline spec,
-rule files with their globs, and deferred components with their triggers. Wait for explicit
+rule files with their globs (marked *planned* where they matched nothing yet), deferred components
+with their triggers, and whether you recommend the doc-drift Stop hook. Wait for explicit
 confirmation, then create everything and commit.
 
 ### Step 9: Operate
@@ -300,8 +356,8 @@ window — not from a convenience analyzer.
 re-testing dead ideas. `FINDINGS.md` keeps retractions visible with ⚠ markers — never delete a
 wrong claim; strike it and say what replaced it.
 
-**Always-loaded is the scarce resource.** CLAUDE.md stays a snapshot and auto memory holds
-pointers only. History lives in LOG, FINDINGS and git — a number that lives anywhere else will
+**Always-loaded is the scarce resource.** CLAUDE.md and the head of the auto memory index load on
+every task. CLAUDE.md stays a snapshot and auto memory holds pointers only. History lives in LOG, FINDINGS and git — a number that lives anywhere else will
 eventually be quoted after it was retracted.
 
 **A stale doc is worse than no doc.** A doc naming a deleted function or a moved config gets

@@ -33,12 +33,38 @@ experiments/
   LOG.md  EXP-NNN.md  INBOX.md  REJECTED.md  FINDINGS.md  COMPUTE.md
 eval/                      # locked metric implementation
 .claude/rules/             # eval-freeze, experiments, src-model, task-spec-sync, dependencies, code-map-sync, compute, harness (+ archetype)
-.claude/settings.json      # (optional) doc-drift Stop hook: catches verdicts, promotions and retractions the records missed
+.claude/settings.json      # (optional) doc-drift Stop hook, and the lint hooks
+scripts/harness_lint.py    # deterministic checks of the docs and the experiment records
 ```
 
 If some rule globs describe code that doesn't exist yet (an empty repo, or a game not revealed yet),
 the harness schedules a one-time **Reality Check** at the end of EXP-000 that verifies them against
 the real tree.
+
+## Harness lint
+
+`scripts/harness_lint.py` checks the harness without an LLM: Python 3 standard library only, same
+files, same result. It catches what reminders miss:
+
+- a routing row to a missing doc, a rule glob that matches nothing, or invariants that drifted
+  from their doc
+- a path a doc names that no longer exists (code-map's Status column tells planned and generated
+  paths from stale ones)
+- a LOG verdict that disagrees with its EXP file, or a REJECT missing from `REJECTED.md`
+- a retracted number still in the Status block, or a PRELIMINARY baseline
+- an eval change after the freeze with no Changelog row
+
+```bash
+python3 scripts/harness_lint.py --mode ci
+```
+
+```bash
+python3 scripts/harness_lint.py --mode report
+```
+
+`ci` lists errors and exits 1 on any. `report` lists everything, for the harness audit. Optional
+hooks run it after each doc edit and at the end of a turn, and it can run in CI. It never edits
+experiment records, and it errors only when it reads both sides with certainty.
 
 ## Archetypes
 
@@ -80,7 +106,8 @@ confirm. It never overwrites your own content or renumbers experiments.
 - "Migrate this project from project-harness"
 - "Upgrade harness" (repo set up with an older experiment-harness version)
 - Ongoing: "process inbox", "new experiment: …", "run EXP-7", "log results", "status report",
-  "retract F3", "audit harness", "freeze", "submit", "engine updated", "postmortem"
+  "retract F3", "audit harness", "lint the harness", "freeze", "submit", "engine updated",
+  "postmortem"
 
 ## License
 

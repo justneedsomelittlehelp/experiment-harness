@@ -172,8 +172,12 @@ Check in `arch-harness.md` at the end of EXP-000, before logging its verdict; th
 
 ## Code map (`docs/code-map.md`)
 
-*Step 2 (created once the layout exists). Anchor for the repo. Lookup tables only, no prose. Lists
-only files that exist.*
+*Step 2 (created once the layout exists). Anchor for the repo. Lookup tables only, no prose. It is
+also the path registry: the Status column of Directory Map and Artifacts tells `harness_lint.py`
+(E6) which missing paths are expected. `built` = exists (every row for an existing path says so).
+`planned (EXP-NNN)` = that experiment will create it. `generated` = outputs, usually gitignored.
+`external` = outside the repo. Only paths that don't exist need a non-built row; register folders
+and globs (`results/<EXP>/`), not single files. Placeholders like `<EXP>` or `NNN` match any name.*
 
 ```markdown
 # Code Map
@@ -185,7 +189,8 @@ only files that exist.*
 > **Anchor:** when another doc disagrees with this one about a path or symbol, check the code and fix here first.
 
 ## Invariants
-- Every path and symbol named in any doc appears here and exists in the repo.
+- Every row has a Status; every `built` row exists in the repo.
+- A path any doc names either exists or has a row here (planned, generated or external).
 - One entry point per job (train, evaluate, export, submit).
 
 ## Entry Points
@@ -194,17 +199,18 @@ only files that exist.*
 | Train | <python -m src.train --config configs/<x>.yaml> | <src/train.py> |
 
 ## Directory Map
-| Path | Contents |
-|---|---|
+| Path | Contents | Status |
+|---|---|---|
+| `src/models/` | <model code> | built |
 
 ## Key Symbols
 | Symbol | File | Purpose (one line) |
 |---|---|---|
 
 ## Artifacts
-| What | Where | Tracked in git? |
-|---|---|---|
-| Run manifests / metrics | `results/<EXP>/<seed>/` | no |
+| What | Where | Tracked in git? | Status |
+|---|---|---|---|
+| Run manifests / metrics | `results/<EXP>/<seed>/` | no | generated |
 ```
 
 ---
@@ -222,8 +228,10 @@ only files that exist.*
 > **Related docs:** `task-spec.md` (constraints that force choices), `code-map.md`.
 
 ## Invariants
+<!-- harness:invariants:start -->
 - <e.g. Inference code runs on Python 3.10 with onnxruntime <x.y>, 1 intra-op thread>
 - <e.g. No training-only dependency is imported by the submission path>
+<!-- harness:invariants:end -->
 
 ## Stack
 | Layer | Choice (pinned version) | Why | Forced by constraint? |
@@ -257,11 +265,13 @@ only files that exist.*
 > **Approved by the human on:** <date>. Changes require approval + a changelog row.
 
 ## Invariants
+<!-- harness:invariants:start -->
 - Holdout `<name>` is never used for training, tuning, early stopping, threshold or filter selection.
 - A comparison uses ≥ <3> independent seeds per arm; single-seed results are PRELIMINARY.
 - ADOPT requires: <criterion, e.g. mean Δ > 0 on validation AND Δ > max(seed spread of either arm)
   AND not worse on holdout>.
 - Metric code in `eval/` is the only scorer; analyzers may explore but never produce a headline.
+<!-- harness:invariants:end -->
 
 ## Splits
 | Split | Definition | Used for |
@@ -305,8 +315,10 @@ hash, start/end time, hardware, metric version.
 > **Author:** human. **Transcribed by:** Claude on <date>. **Approved:** <date>.
 
 ## Invariants
+<!-- harness:invariants:start -->
 - <e.g. Stateful GRU; hidden state carried across steps within a sequence, reset between>
 - <e.g. Per-step CPU latency ≤ <budget> µs single-thread>
+<!-- harness:invariants:end -->
 
 ## Spec
 | Block | Input shape | Output shape | Notes |
@@ -326,7 +338,10 @@ Loss: <…> · Output: <…> · Param budget: <…> · Latency budget: <…>
 
 ## Experiment file (`experiments/EXP-NNN.md`)
 
-*≤80 lines. Sections above the line are written BEFORE running.*
+*≤80 lines. Sections above the line are written BEFORE running. The Verdict section's first line is
+`Verdict: <WORD>`, one of the four words, so `harness_lint.py` can compare it with the LOG row (X1)
+and with REJECTED.md (X2). PRELIMINARY is a single-seed result: never promoted. Older EXP files are
+never rewritten to this format; the checker reads their first word when it can.*
 
 ```markdown
 # EXP-<NNN>: <short title>
@@ -364,7 +379,9 @@ Holdout: <…> · Manifest: `results/EXP-<NNN>/`
 <anything run differently from the plan, and why>
 
 ## Verdict (proposed by Claude)
-ADOPT | REJECT | INCONCLUSIVE — <reason> · **Human decision:** <pending | confirmed on date>
+Verdict: <ADOPT | REJECT | INCONCLUSIVE | PRELIMINARY>
+<reason, against the pre-registered criterion>
+Human decision: <pending | confirmed YYYY-MM-DD>
 
 ## Lesson
 <One line that would stop someone repeating a mistake.>
@@ -382,8 +399,10 @@ ADOPT | REJECT | INCONCLUSIVE — <reason> · **Human decision:** <pending | con
 | 000 | <date> | Reproduce provided baseline | human | <score> | ADOPT (baseline) | <tag> |
 ```
 
-Retracted rows are kept, marked `⚠ RETRACTED (see FINDINGS §n)`. Stale rows after a spec change
-are marked `STALE?`.
+The Verdict cell starts with the same word as the EXP file's `Verdict:` line (ADOPT, REJECT,
+INCONCLUSIVE, PRELIMINARY); notes follow it. Retracted rows are kept, marked
+`⚠ RETRACTED (see FINDINGS §n)`. Stale rows after a spec change are marked `STALE?`. The checker
+skips both.
 
 ---
 
@@ -464,6 +483,14 @@ What we currently believe, with evidence. Newest first. Never delete — retract
 - Nothing is deleted from LOG, FINDINGS or REJECTED — only marked.
 - Every rule file has `paths`; no `@import` of long docs into CLAUDE.md.
 
+## Verdict vocabulary (optional: only if LOG and EXP files use words of their own)
+Maps this project's own verdict words to the four `harness_lint.py` reads; `-` marks a progress
+word (never compared). Case-sensitive. Delete this section if the project uses only the four.
+| Word | Means |
+|---|---|
+| <KEEP> | <ADOPT> |
+| <STAGED, DONE> | - |
+
 ## Where Information Lives
 | Fact | Home |
 |---|---|
@@ -481,6 +508,13 @@ What we currently believe, with evidence. Newest first. Never delete — retract
 | Machine paths, user preferences, pointers | auto memory — `When <situation> → read <path> (<what's there>)`, never facts above, never a copy of a CLAUDE.md routing row |
 
 ## Harness Audit (weekly, every ~10 experiments, and before a freeze)
+**Start with the lint report** if the project has `scripts/harness_lint.py`: run
+`python3 scripts/harness_lint.py --mode report`. Fix every error. Triage each warning: fix it, add a
+`code-map.md` row (`planned (EXP-NNN)`, `generated` or `external`), or mark a deliberate mention
+`<!-- harness:ignore -->`. The report covers steps 1, 3, 4 and 5, the record checks (LOG vs EXP
+verdicts, REJECTED.md, retracted numbers in Status, a PRELIMINARY baseline, eval changes after the
+freeze), stale docs (W2) and suspect auto-memory lines (W3, for step 8). Do those steps by hand only
+when there is no script.
 1. **Doc rot.** Extract every path, file and code symbol named in `docs/`, CLAUDE.md and rule files;
    `grep`/`ls` each one. Fix or remove any that no longer exist — a doc naming a deleted function
    gets believed. Start with `code-map.md`, then the docs that cite it.
@@ -502,10 +536,11 @@ What we currently believe, with evidence. Newest first. Never delete — retract
    overhead. Never apply a proposal that weakens a stop point or the eval freeze (or this project's
    equivalent freeze rule) without the human's OK. If the human can't run it now, log the step as
    "pending: prompt-audit" in the Audit Log; never record it as done without the report.
-8. **Auto memory.** Read the files in auto memory's directory (`~/.claude/projects/<project>/memory/`,
-   the same files the human sees in `/memory`) and delete any entry that states a fact with a repo
-   home (status, scores, verdicts, budget, deadlines) or points at a moved/deleted file. Keep pointers
-   and machine-specific notes only.
+8. **Auto memory.** (The report's W3 lists lines that look like repo facts.) Read the files in auto
+   memory's directory (`~/.claude/projects/<project>/memory/`, the same files the human sees in
+   `/memory`) and delete any entry that states a fact with a repo home (status, scores, verdicts,
+   budget, deadlines) or points at a moved/deleted file. Keep pointers and machine-specific notes
+   only.
 Record the audit date and anything fixed in the Audit Log below.
 
 ## Audit Log
@@ -527,7 +562,10 @@ with the "Pending: Reality Check" line in CLAUDE.md, and add an Audit Log row.
 2. **Every real source directory is covered.** Each top-level directory under `src/` (or the
    archetype's equivalent) that a rule should guard falls under that rule's `paths`.
 3. **`code-map.md` describes what was built.** Entry points, directory map and key symbols match
-   the tree after EXP-000; nothing listed that doesn't exist.
+   the tree after EXP-000. Rows that now exist say `built`; whatever still doesn't exist has an honest
+   `planned (EXP-NNN)`, `generated` or `external` row, or comes out. If the project has
+   `scripts/harness_lint.py`, delete the Pending line first and run `--mode report`: it lists the
+   dead globs (E4) and the missing paths (E6) for items 1 and 3.
 4. **Divergences are recorded.** Where the build departed from the layout confirmed at setup,
    update the doc that described it; if it was a decision (not a slip in the plan), say why — in
    `arch-foundations.md` for stack/layout choices. Changes to what the model *is* go to the human.
@@ -566,10 +604,70 @@ research playground).*
 
 ---
 
+## Harness lint hooks (`.claude/settings.json`)
+
+*SKILL Step 7d, only if the human agreed. Merge into an existing `.claude/settings.json`: append to
+`hooks.PostToolUse` and `hooks.Stop` rather than replacing them, so the doc-drift prompt hook
+(Step 7c) and any of the human's own hooks keep running. `--profile experiment` turns on the
+experiment checks; the docs folder is found automatically.*
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/harness_lint.py --profile experiment --mode post-edit",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/harness_lint.py --profile experiment --mode stop",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## Harness lint CI
+
+*SKILL Step 7d, only if the human agreed. On GitHub Actions, add this workflow. For other CI, add
+one step that runs the same command with full git history checked out.*
+
+```yaml
+# .github/workflows/harness-lint.yml
+name: harness-lint
+on: [push, pull_request]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # E6 and X5 read git history
+      - run: python3 scripts/harness_lint.py --profile experiment --mode ci
+```
+
+---
+
 ## Rules (`.claude/rules/`)
 
 *Step 7. Adjust every glob to the real tree. A rule guarding a doc copies that doc's Invariants
-block exactly, then points to the doc. Archetype references add more.*
+block exactly, markers included, and ends by pointing to the doc: `harness_lint.py` compares the
+two marked blocks (E1), taking the last backticked `docs/<name>.md` in the rule as its doc.
+Archetype references add more.*
 
 ### `eval-freeze.md`
 ```markdown
@@ -580,7 +678,9 @@ paths:
 ---
 # Eval Freeze
 Invariants (mirrored from `docs/eval-protocol.md` — keep identical):
+<!-- harness:invariants:start -->
 - <copy the Invariants block of eval-protocol.md>
+<!-- harness:invariants:end -->
 
 Procedure:
 - Do not edit these files without the human's explicit approval in this conversation.
@@ -599,6 +699,8 @@ paths:
 # Experiment Records
 - EXP files follow the template; Hypothesis/Change/Criterion are written before the run.
 - Every EXP has a LOG.md row. A REJECT appends to REJECTED.md in the same edit.
+- Verdict section opens with `Verdict: <ADOPT | REJECT | INCONCLUSIVE | PRELIMINARY>`; the LOG
+  cell starts with the same word.
 - Never delete rows or findings; retract with ⚠ and a pointer.
 - Attribute sources honestly: human / strategist / [claude-suggestion].
 - Result numbers must come from a run manifest in `results/`; never type numbers from memory.
@@ -613,7 +715,9 @@ paths:
 ---
 # Model Code
 Invariants (mirrored from `docs/arch-<component>.md` — keep identical):
+<!-- harness:invariants:start -->
 - <copy the Invariants block of the arch doc>
+<!-- harness:invariants:end -->
 
 Procedure:
 - Differences from the spec in inputs, layers, loss, pooling or capacity need the human's approval
@@ -648,7 +752,9 @@ paths:
 ---
 # Dependencies
 Invariants (mirrored from `docs/arch-foundations.md` — keep identical):
+<!-- harness:invariants:start -->
 - <copy the Invariants block of arch-foundations.md>
+<!-- harness:invariants:end -->
 
 Procedure:
 - Added, removed or upgraded a dependency? Add an Evolution Log row in `arch-foundations.md` with
@@ -670,7 +776,8 @@ paths:
 # Code Map Sync
 - Created, moved, renamed or deleted an entry point, script, config family or a symbol listed in
   `docs/code-map.md`? Update code-map.md in the same commit.
-- Before naming a path or function in any doc, confirm it's in code-map.md (and exists).
+- Before naming a path or function in any doc, confirm it's in code-map.md: it exists, or its row
+  says planned / generated / external. A planned path that now exists → flip its row to `built`.
 Lookup tables → `docs/code-map.md`
 ```
 
@@ -704,6 +811,8 @@ paths:
   lines stand alone.
 - CLAUDE.md ≤120 lines, Status is a snapshot (overwrite); docs ≤500; rules ≤50 and always with `paths`.
 - No `@import` of long docs into CLAUDE.md.
+- Named a path that doesn't exist yet? Give it a code-map row: planned (EXP-NNN), generated or external.
+- Done editing harness files? `python3 scripts/harness_lint.py --mode ci` should report no errors.
 Procedure and audit → `docs/arch-harness.md`
 ```
 

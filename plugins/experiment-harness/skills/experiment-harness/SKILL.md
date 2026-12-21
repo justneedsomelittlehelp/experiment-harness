@@ -1,6 +1,6 @@
 ---
 name: experiment-harness
-version: 0.1.6
+version: 0.2.0
 description: >
   Set up and run a research harness for experiment-driven projects — ML/prediction competitions,
   bot/agent competitions, and research playgrounds — where the human owns ideas and architecture
@@ -9,7 +9,8 @@ description: >
   "start a new experiment project", or hands over a task plus data/engine and wants Claude to run
   the experiment loop. Also use it for the harness's recurring operations: "new experiment",
   "process inbox", "run EXP-N", "log results", "retract", "status report", "freeze", "submit",
-  "task/engine updated", "postmortem", "migrate from project-harness", and "upgrade harness".
+  "task/engine updated", "postmortem", "migrate from project-harness", "upgrade harness", and
+  "lint/check the harness".
 ---
 
 # Experiment Harness
@@ -18,10 +19,10 @@ You are setting up (or operating) a harness for a project whose work is **testin
 building features. A task and its data (or a game engine) are given; the unit of progress is a
 logged experiment with a verdict, not a completed phase.
 
-This skill descends from `project-harness` (v1.6.0). It keeps that skill's context-engineering core
-— budgets, routing table, path-scoped rules, one home per fact, an anti-hallucination anchor — and
-replaces its phase roadmap with an experiment system, a frozen evaluation protocol, and a strict
-division of labor between the human and Claude.
+This skill descends from `project-harness` (v1.6.0, plus the harness lint from v1.7.0). It keeps
+that skill's context-engineering core — budgets, routing table, path-scoped rules, one home per
+fact, an anti-hallucination anchor — and replaces its phase roadmap with an experiment system, a
+frozen evaluation protocol, and a strict division of labor between the human and Claude.
 
 Every file you create must contain real, project-specific content. A template with placeholders
 left in it is worse than no file. If something isn't known yet (e.g. a game that hasn't been
@@ -70,6 +71,7 @@ Rules that make the contract hold:
 | Experiment system | `experiments/` | `LOG.md`, `EXP-NNN.md`, `INBOX.md`, `REJECTED.md`, `FINDINGS.md`, `COMPUTE.md` |
 | Harness procedure | `docs/arch-harness.md` | Harness version, maintenance events, audits, retraction pointer |
 | Rules | `.claude/rules/*.md` | Invariants that auto-load on matching file reads |
+| Harness lint | `scripts/harness_lint.py` | Deterministic checks of the docs and the experiment records (Step 7d) |
 
 **Two anchors, one precedence rule.** `task-spec.md` is the authority for facts about the task;
 `code-map.md` for facts about the repo (paths, entry points, function names). Every claim elsewhere
@@ -174,7 +176,7 @@ template exists for it** — read the template section first.
 
 | Situation | Mode |
 |---|---|
-| Empty or new repo (an existing non-harness CLAUDE.md is merged, not replaced) | **Setup** → Steps 1–8 (incl. 7b, 7c) |
+| Empty or new repo (an existing non-harness CLAUDE.md is merged, not replaced) | **Setup** → Steps 1–8 (incl. 7b, 7c, 7d) |
 | Repo has a project-harness (`roadmap/` + `architecture_docs/`, no `experiment-harness v…` stamp) | **Migrate** → `upgrade.md` § Migrate |
 | Repo has an experiment-harness older than this skill's version (stamp in `docs/` or, if migrated in place, `architecture_docs/arch-harness.md`) | **Upgrade** → `upgrade.md` § Self-upgrade |
 | Harness exists and the user asks for an operation | **Operate** → Step 9 |
@@ -210,9 +212,11 @@ the arithmetic shown.
 Then create `docs/arch-foundations.md`: language, frameworks, training vs. inference runtime,
 export format, pinned versions, and why — especially anything forced by the scoring environment
 (e.g. "Python 3.10 + ONNX Runtime, 1 thread"). Create `docs/code-map.md` once the directory layout
-exists (Step 6): plain lookup tables of paths, entry points and key functions, no prose. For an
-empty repo, code-map starts with the layout only and grows as code lands — never list files that
-don't exist yet.
+exists (Step 6): plain lookup tables of paths, entry points and key functions, no prose. Its Directory Map
+and Artifacts tables carry a Status column, which makes code-map the path registry: rows for paths
+that exist say `built`; a path a doc names before it exists gets `planned (EXP-NNN)`, `generated`
+(outputs) or `external` (outside the repo). For an empty repo, code-map starts with the layout and
+grows as code lands.
 
 ### Step 3: Settle the evaluation protocol with the human
 
@@ -253,8 +257,9 @@ plus the archetype's extra rules. Adjust every glob to the real tree and check e
 tool — a glob that matches nothing is a rule that silently never fires. Where the code doesn't exist
 yet (empty repo, or `src/models/` not written), the glob is a prediction from the layout the human
 confirms in Step 8: keep it, and schedule the Reality Check (Step 7b). A rule that guards a doc mirrors that doc's Invariants block
-exactly — the one duplication the harness accepts, because the two serve different retrieval paths;
-changing one means changing both in the same edit.
+exactly, inside the same `harness:invariants` markers — the one duplication the harness accepts,
+because the two serve different retrieval paths; changing one means changing both in the same edit.
+The lint (Step 7d) compares the two marked blocks.
 
 Deferred components (e.g. a game spec before launch day) get an entry in `arch-harness.md` §
 Deferred Components with their trigger, and **no routing row until the file exists** — a row pointing
@@ -304,12 +309,51 @@ summarized goes unnoticed.
 `.claude/settings.json`; if that file exists, merge the `Stop` entry into its `hooks` object, never
 overwrite it. Drop events for components the harness doesn't have.
 
+### Step 7d: Harness lint
+
+Rules and hooks remind Claude to keep the docs and records in sync. The lint checks whether they
+are. `scripts/harness_lint.py` (in this skill's directory) is a Python 3 standard-library script
+with no LLM calls, so the same files always give the same result. It checks:
+- **E1–E6:** rule invariants match their doc; routing rows point at real files and every top-level
+  doc has one; rule globs match files; line budgets; paths named in docs exist, using code-map's
+  Status column as the registry
+- **X1–X5, the records:** LOG verdicts match their EXP files; every REJECT is in `REJECTED.md`; no
+  retracted number is still quoted in Status; the baseline isn't PRELIMINARY; eval changes after
+  the freeze have a Changelog row
+- **W1–W3 (audit only):** Key Symbols still exist in code; docs have kept up with their code; auto
+  memory holds no repo facts
+
+It never edits records, and it errors only where it reads both sides with certainty. Anything it
+can't parse (an old free-text verdict) is skipped and counted in the report.
+
+**Always:**
+1. Copy the script into the project as `scripts/harness_lint.py` and commit it, so CI and
+   teammates without the plugin can run it. Never edit the project copy. Upgrades replace it whole
+   (`python3 scripts/harness_lint.py --version`).
+2. After creating every harness file, run `python3 scripts/harness_lint.py --mode ci` and fix every
+   error before calling setup done. While CLAUDE.md has the "Pending: Reality Check" line, the glob
+   and path checks wait, so expect a clean run in an empty repo.
+
+**Ask about wiring it in.** Both are committed config, so recommend, then let the human decide:
+- **Hooks** (recommend for every project): a `PostToolUse` hook runs `--mode post-edit` after each
+  edit to a doc or rule and reports only problems involving that file. It never checks the
+  experiment records mid-edit, since a verdict touches several files in turn. A command-type `Stop`
+  hook runs `--mode stop` once per turn, and only when harness files or records changed. Each run
+  takes well under a second. These sit beside the doc-drift prompt hook (Step 7c): the lint checks
+  structure and record consistency, the prompt hook checks events in the conversation.
+- **CI** (recommend when the project has CI): run `--mode ci` on every push, with full git history
+  (`fetch-depth: 0`), because E6 and X5 read it.
+
+→ **Template:** `templates.md` § Harness lint hooks and § Harness lint CI. Merge hooks into an
+existing `.claude/settings.json`; never overwrite it.
+
 ### Step 8: Present and confirm
 
 Before creating files, show: archetype, directory tree, eval protocol summary, the baseline spec,
-rule files with their globs (marked *planned* where they matched nothing yet), deferred components
-with their triggers, and whether you recommend the doc-drift Stop hook. Wait for explicit
-confirmation, then create everything and commit.
+rule files with their globs (marked *planned* where they matched nothing yet), code-map's rows with
+their Status, deferred components with their triggers, whether you recommend the doc-drift Stop
+hook, and that `scripts/harness_lint.py` will be copied in, with whether to wire it into hooks and
+CI. Wait for explicit confirmation, then create everything and commit.
 
 ### Step 9: Operate
 
@@ -320,12 +364,12 @@ Each operation is specified in `protocols.md`. Summary:
 | "process inbox" | Turn each INBOX item into a falsifiable hypothesis + EXP draft; grep `REJECTED.md` for near-duplicates and say so; ask which to run |
 | "new experiment: …" | Draft `EXP-NNN.md` (hypothesis, single variable, eval config, pre-registered criterion, cost estimate); branch; wait if above threshold |
 | "run EXP-N" | Clean-tree check → run all seeds → write run manifests → update `COMPUTE.md` |
-| "log results" | Fill Result, propose Verdict, update `LOG.md`; REJECT also → `REJECTED.md`; suspicious gain → leakage audit first |
-| "status report" | Current baseline, last 5 verdicts, open experiments, budget left, days to deadline |
-| "retract …" | Retraction procedure: mark, never delete, propagate to FINDINGS / LOG / CLAUDE.md |
+| "log results" | Fill Result, propose Verdict (`Verdict: <WORD>` line), update `LOG.md`; REJECT also → `REJECTED.md`; suspicious gain → leakage audit first; then `python3 scripts/harness_lint.py --mode ci` |
+| "status report" | Current baseline, last 5 verdicts, open experiments, budget left, days to deadline; the lint's error count if it isn't zero |
+| "retract …" | Retraction procedure: mark, never delete, propagate to FINDINGS / LOG / CLAUDE.md; then `--mode report` (a retracted number left in Status is a warning, which `ci` only counts) |
 | "freeze" / "submit" | The archetype's submission gate |
 | "postmortem" | `experiments/POSTMORTEM.md` |
-| "audit harness" | The audit in `arch-harness.md`, including the doc-rot check |
+| "audit harness", "lint/check the harness" | The audit in `arch-harness.md`. It starts from `python3 scripts/harness_lint.py --mode report`; no script yet → offer the upgrade, which copies it in |
 | "upgrade harness" | `upgrade.md` § Self-upgrade |
 
 ---
@@ -361,8 +405,8 @@ every task. CLAUDE.md stays a snapshot and auto memory holds pointers only. Hist
 eventually be quoted after it was retracted.
 
 **A stale doc is worse than no doc.** A doc naming a deleted function or a moved config gets
-believed. The audit greps every path and symbol the docs mention and fixes or removes what no
-longer exists.
+believed. The lint checks every path the docs name against the tree, code-map's registry and git
+history, and every Key Symbol against the code; the audit fixes or removes what no longer exists.
 
 **Speed over ceremony.** Strictly maintain CLAUDE.md status, `LOG.md`, `REJECTED.md`,
 `FINDINGS.md` and `task-spec.md`. Other docs change only on structural decisions. If bookkeeping

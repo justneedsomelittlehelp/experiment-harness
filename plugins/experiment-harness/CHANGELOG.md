@@ -2,6 +2,24 @@
 
 Versions of the `experiment-harness` skill.
 
+### v0.2.2
+
+Shared `scripts/harness_lint.py` 0.4.1, byte-identical to project-harness v1.7.2.
+
+- **Stop mode now notices deleted and renamed files.** Its fingerprint used to hash only the
+  harness docs and records, so deleting code a rule glob covers (E4) or a path a doc names (E6)
+  stayed silent until CI. It now also hashes the project's file list (paths only, the same walk E4
+  and E6 already use). A source file's content still doesn't count, since E4 and E6 only look at
+  existence. Each change is still reported once. Measured on eleven real repos: 0.09-0.14 s with
+  nothing changed; 0.11-0.25 s for a re-check, 0.91 s on the largest (4,028 files).
+- **Experiment-profile messages use this skill's words.** E4 and E6 messages, and the report's
+  "Next" lines and registry line, named project-harness's "File Map" and "a later phase". They now
+  say code-map.md's Directory Map / Artifacts, `planned (EXP-NNN)` and "a later experiment". All
+  profile wording sits in one place (`PROJECT_TERMS` / `EXPERIMENT_TERMS`, filled by `say()`).
+  Project-profile output is unchanged, checked character for character on five project repos.
+- Tests: 208 in both repos (17 new: stop mode with file deletions, additions and content-only
+  edits; wording in both profiles).
+
 ### v0.2.1
 
 - **One shared lint file.** `scripts/harness_lint.py` is now byte-identical to project-harness

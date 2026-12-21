@@ -339,8 +339,8 @@ class TestStopMode(HarnessCase):
         self.assertEqual(self.stop().returncode, 0)
         self.edit(".claude/rules/payments.md", "src/payments/**/*.ts", "lib/payments/**/*.ts")
         self.assertEqual(self.stop().returncode, 2)  # rule edit is a harness change
-        os.remove(os.path.join(self.root, "src", "app", "page.tsx"))
-        self.assertEqual(self.stop().returncode, 0)  # code-only change: left to ci
+        self.edit("src/app/page.tsx", "export default", "// edited\nexport default")
+        self.assertEqual(self.stop().returncode, 0)  # a source edit (content only): left to ci
 
 
 def git(root, *args):
@@ -768,6 +768,110 @@ class TestFrontmatter(unittest.TestCase):
     def test_no_paths(self):
         self.assertIsNone(hl.parse_rule_paths("# Title\n"))
         self.assertIsNone(hl.parse_rule_paths("---\ndescription: x\n---\n"))
+
+
+class TestStopFileList(RegistryCase):
+    """0.4.1: stop mode's fingerprint includes the project's file list (paths only), so a deleted or
+    renamed source file re-runs the checks even when no doc changed."""
+
+    def stop(self, payload=None):
+        return self.run_cli("--mode", "stop", stdin=json.dumps(payload or {"stop_hook_active": False}))
+
+    def fingerprint(self):
+        with open(hl.state_path(os.path.realpath(self.root)).replace(
+                os.path.dirname(hl.state_path(os.path.realpath(self.root))), self.state), encoding="utf-8") as f:
+            return json.load(f)["fingerprint"]
+
+    def test_deleting_a_globbed_file_reports_e4(self):
+        self.assertEqual(self.stop().returncode, 0)
+        os.remove(os.path.join(self.root, "src", "payments", "charge.ts"))
+        r = self.stop()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("E4", r.stderr)
+
+    def test_deleting_a_built_path_reports_e6(self):
+        self.registry(("src/payments/", "built"))
+        self.mention("Charges live in `src/payments/charge.ts`.")
+        self.write("src/payments/refund.ts", "export const refund = 1;\n")  # keeps the E4 glob alive
+        self.assertEqual(self.stop().returncode, 0)
+        os.remove(os.path.join(self.root, "src", "payments", "charge.ts"))
+        r = self.stop()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("E6", r.stderr)
+        self.assertNotIn("E4", r.stderr)
+
+    def test_content_only_edit_does_not_recheck(self):
+        self.assertEqual(self.stop().returncode, 0)
+        before = self.fingerprint()
+        self.edit("src/payments/charge.ts", "= 1", "= 2")
+        self.assertEqual(self.stop().returncode, 0)
+        self.assertEqual(self.fingerprint(), before)
+
+    def test_new_unrelated_file_rechecks_quietly(self):
+        self.assertEqual(self.stop().returncode, 0)
+        before = self.fingerprint()
+        self.write("notes/todo.txt", "later\n")
+        r = self.stop()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertNotEqual(self.fingerprint(), before)
+
+    def test_reported_once(self):
+        self.assertEqual(self.stop().returncode, 0)
+        os.remove(os.path.join(self.root, "src", "payments", "charge.ts"))
+        self.assertEqual(self.stop().returncode, 2)
+        self.assertEqual(self.stop().returncode, 0)
+
+    def test_stop_hook_active(self):
+        self.assertEqual(self.stop().returncode, 0)
+        os.remove(os.path.join(self.root, "src", "payments", "charge.ts"))
+        r = self.stop({"stop_hook_active": True})
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+
+
+class TestProjectWordingUnchanged(RegistryCase):
+    """0.4.1 moved profile wording into PROJECT_TERMS / EXPERIMENT_TERMS. The project profile's text
+    must stay exactly what 0.4.0 printed."""
+
+    def test_e4_error(self):
+        self.edit(".claude/rules/payments.md", "src/payments/**/*.ts", "lib/payments/**/*.ts")
+        e4 = [f.message for f in self.findings() if f.code == "E4" and f.severity == "error"]
+        self.assertEqual(e4, ["no `paths` pattern matches any file, so this rule never loads: "
+                              "`lib/payments/**/*.ts`. If a later phase builds this code, mark its folder "
+                              "`planned` in the File Map of arch-reference.md"])
+
+    def test_e6_warnings(self):
+        self.mention("See `src/payments/ghost.ts`.")
+        self.assertEqual([f.message for f in self.findings() if f.code == "E6"], [
+            "`src/payments/ghost.ts` does not exist and was never committed (planned, generated, or "
+            "outside the repo?). Add a Status column to the arch-reference.md File Map to register it, "
+            "or mark the line `<!-- harness:ignore -->`"])
+        self.registry(("src/payments/", "built"), ("lib/old/", "nonsense"))
+        self.mention("See `lib/ghost.ts`.")
+        self.assertEqual(sorted(f.message for f in self.findings() if f.code == "E6"
+                                and ("lib/ghost.ts" in f.message or "unknown status" in f.message)), [
+            "`lib/ghost.ts` does not exist and isn't in the architecture_docs/arch-reference.md File Map: "
+            "add a row (planned, generated or external), or mark the line `<!-- harness:ignore -->`",
+            "unknown status `nonsense`; use built, planned, planned (Phase N), generated or external"])
+
+    def test_report_text(self):
+        self.edit(".claude/rules/payments.md", "src/payments/**/*.ts", "lib/payments/**/*.ts")
+        self.mention("See `src/payments/ghost.ts`.")
+        out = self.run_cli("--mode", "report").stdout
+        for line in (
+                "Path registry: none. The arch-reference.md File Map has no Status column, so E6 falls back "
+                "to git history.",
+                "### E1 Rule invariants match the arch doc",
+                "Next: Fix the glob, or mark the folder `planned` in the File Map if a later phase builds it.",
+                "Next: Errors: fix the stale path. Warnings: add a File Map row (planned / generated / "
+                "external), flip planned rows that now exist to built, or mark a deliberate mention "
+                "`<!-- harness:ignore -->`."):
+            if line.startswith("### E1"):
+                continue  # E1 only appears with an E1 finding; its title is checked below
+            self.assertIn(line, out)
+        self.assertEqual(hl.say(hl.Harness(self.root), hl.CHECK_TITLES["E1"]), "Rule invariants match the arch doc")
+        self.assertEqual(hl.say(hl.Harness(self.root), hl.CHECK_TITLES["W1"]), "Names in arch-reference.md exist in code")
+        self.assertEqual(hl.say(hl.Harness(self.root), hl.CHECK_TITLES["W2"]), "Arch docs keep up with their code")
+        self.assertEqual(hl.say(hl.Harness(self.root), hl.CHECK_TITLES["E3"]), "Every arch doc has a routing row")
 
 
 if __name__ == "__main__":

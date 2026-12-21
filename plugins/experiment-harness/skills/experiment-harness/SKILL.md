@@ -1,6 +1,6 @@
 ---
 name: experiment-harness
-version: 0.2.1
+version: 0.2.2
 description: >
   Set up and run a research harness for experiment-driven projects — ML/prediction competitions,
   bot/agent competitions, and research playgrounds — where the human owns ideas and architecture
@@ -338,8 +338,9 @@ can't parse (an old free-text verdict) is skipped and counted in the report.
 - **Hooks** (recommend for every project): a `PostToolUse` hook runs `--mode post-edit` after each
   edit to a doc or rule and reports only problems involving that file. It never checks the
   experiment records mid-edit, since a verdict touches several files in turn. A command-type `Stop`
-  hook runs `--mode stop` once per turn, and only when harness files or records changed. Each run
-  takes well under a second. These sit beside the doc-drift prompt hook (Step 7c): the lint checks
+  hook runs `--mode stop` once per turn, and only when harness files, records or the list of
+  project files changed (a deleted source file can break a rule glob or a path a doc names; an
+  edit inside one can't). Each run takes well under a second. These sit beside the doc-drift prompt hook (Step 7c): the lint checks
   structure and record consistency, the prompt hook checks events in the conversation.
 - **CI** (recommend when the project has CI): run `--mode ci` on every push, with full git history
   (`fetch-depth: 0`), because E6 and X5 read it.

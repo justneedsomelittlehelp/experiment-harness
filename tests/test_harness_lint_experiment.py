@@ -848,7 +848,7 @@ class TestW1KeySymbols(ExperimentCase):
     def test_missing_name_warns(self):
         found = self.of("W1", "warning")
         self.assertEqual([f.message.split("`")[1] for f in found], ["old_fn"])
-        self.assertIn("Key Symbols", hl.profile_text(self.harness(), hl.CHECK_TITLES["W1"]))
+        self.assertIn("Key Symbols", hl.say(self.harness(), hl.CHECK_TITLES["W1"]))
 
     def test_not_in_ci(self):
         r = self.run_cli("--mode", "ci", "--warnings")
@@ -936,6 +936,95 @@ class TestW3Memory(ExperimentCase):
         self.assertIn("### W3 Auto memory holds no repo facts (3)", r.stdout)
         with open(os.path.join(folder, "notes.md"), encoding="utf-8") as f:
             self.assertEqual(f.read(), self.LINES)
+
+
+class TestExperimentStopFileList(ExperimentCase):
+    """0.4.1: the work order's reproduction. Deleting code the rules glob, with no doc change, used
+    to leave stop silent until CI."""
+
+    def stop(self, payload=None):
+        return self.run_cli("--mode", "stop", stdin=json.dumps(payload or {"stop_hook_active": False}))
+
+    def test_deleted_code_reports_e4(self):
+        self.assertEqual(self.stop().returncode, 0)
+        for rel in ("eval/metric.py", "requirements.txt", "src/models/gru.py"):
+            self.remove(rel)
+        r = self.stop()
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stderr.count("ERROR E4"), 3)
+        self.assertEqual(self.stop().returncode, 0)  # reported once
+        self.assertEqual(self.run_cli("--mode", "ci").returncode, 1)
+
+    def test_deleted_built_path_reports_e6(self):
+        self.write("docs/code-map.md", CODE_MAP_WITH_REGISTRY)
+        self.write("src/models/tcn.py", "class TCN:\n    pass\n")  # keeps the src-model glob alive
+        self.append("docs/arch-gru.md", "\nCode: `src/models/gru.py`.\n")
+        self.assertEqual(self.stop().returncode, 0)
+        self.remove("src/models/gru.py")
+        r = self.stop()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("E6", r.stderr)
+
+    def test_content_edit_and_new_file(self):
+        self.assertEqual(self.stop().returncode, 0)
+        self.append("src/models/gru.py", "# tweak\n")
+        self.assertEqual(self.stop().returncode, 0)
+        self.write("notes/idea.txt", "x\n")
+        r = self.stop()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+
+    def test_stop_hook_active(self):
+        self.assertEqual(self.stop().returncode, 0)
+        self.remove("eval/metric.py")
+        self.assertEqual(self.stop({"stop_hook_active": True}).returncode, 0)
+
+
+class TestExperimentWording(ExperimentCase):
+    """0.4.1: experiment-profile messages name code-map.md's Directory Map / Artifacts and
+    `planned (EXP-NNN)`, never project-harness's File Map or phases."""
+
+    def assert_experiment_words(self, text):
+        self.assertNotIn("File Map", text)
+        self.assertNotIn("phase", text.lower())
+
+    def test_e4_error(self):
+        self.edit(".claude/rules/src-model.md", '"src/models/**"', '"src/nets/**"')
+        msg = [f.message for f in self.of("E4")][0]
+        self.assertIn("If a later experiment builds this code, mark its folder `planned (EXP-NNN)` in the "
+                      "Directory Map of code-map.md", msg)
+        self.assert_experiment_words(msg)
+
+    def test_e6_without_registry(self):
+        self.append("docs/arch-gru.md", "\nSee `src/models/ghost.py`.\n")
+        msg = [f.message for f in self.of("E6", "warning")][0]
+        self.assertIn("Add a Status column to the code-map.md Directory Map or Artifacts", msg)
+        self.assert_experiment_words(msg)
+
+    def test_e6_with_registry_and_unknown_status(self):
+        self.write("docs/code-map.md", CODE_MAP_WITH_REGISTRY.replace("| planned (EXP-009) |", "| someday |"))
+        self.append("docs/arch-gru.md", "\nSee `lib/ghost.py`.\n")
+        msgs = [f.message for f in self.of("E6", "warning")]
+        self.assertTrue(any("`lib/ghost.py` does not exist and isn't in the docs/code-map.md Directory Map or "
+                            "Artifacts: add a row (planned (EXP-NNN), generated or external)" in m for m in msgs))
+        self.assertIn("unknown status `someday`; use built, planned (EXP-NNN), generated or external", msgs)
+        for m in msgs:
+            self.assert_experiment_words(m)
+
+    def test_report_text(self):
+        self.edit(".claude/rules/src-model.md", '"src/models/**"', '"src/nets/**"')
+        self.append("docs/arch-gru.md", "\nSee `src/models/ghost.py`.\n")
+        out = self.run_cli("--mode", "report").stdout
+        self.assertIn("Path registry: none. The code-map.md Directory Map and Artifacts tables have no "
+                      "Status column", out)
+        self.assertIn("Next: Fix the glob, or mark the folder `planned (EXP-NNN)` in the Directory Map if a "
+                      "later experiment builds it.", out)
+        self.assertIn("Next: Errors: fix the stale path. Warnings: add a Directory Map or Artifacts row "
+                      "(planned (EXP-NNN) / generated / external)", out)
+        self.assert_experiment_words(out)
+        h = self.harness()
+        self.assertEqual(hl.say(h, hl.CHECK_TITLES["E1"]), "Rule invariants match the doc")
+        self.assertEqual(hl.say(h, hl.CHECK_TITLES["E3"]), "Every top-level doc has a routing row")
+        self.assertEqual(hl.say(h, hl.CHECK_TITLES["W2"]), "Docs keep up with their code")
 
 
 if __name__ == "__main__":

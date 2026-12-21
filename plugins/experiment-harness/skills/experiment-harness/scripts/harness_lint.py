@@ -28,17 +28,20 @@ Checks:
   E4  Each rule file's `paths` match at least one file
   E5  Line budgets: CLAUDE.md <= 150, rule files <= 50, arch docs <= 500
   E6  Backticked file paths in harness docs exist (conservative: only tokens that are clearly paths).
-      The File Map in arch-reference.md can carry a Status column (built / planned / planned (Phase N)
-      / generated / external) that tells E6 which missing paths are expected. Without it, E6 errors
-      only on paths git history shows were deleted.
+      A path registry tells E6 which missing paths are expected: the File Map in arch-reference.md
+      (project: built / planned / planned (Phase N) / generated / external) or the Directory Map and
+      Artifacts tables in code-map.md (experiment: built / planned (EXP-NNN) / generated / external).
+      Without one, E6 errors only on paths git history shows were deleted.
   W1  Function and class names in arch-reference.md are found somewhere in the code
   W2  A rule's paths haven't seen more than N commits since its arch doc last changed (git)
 
 Modes:
   ci         Errors (E1-E6). Exit 1 on any error. Warnings are counted; --warnings lists them.
   report     Everything including W1/W2, as a readable report for the harness audit. Always exit 0.
-  stop       For a Stop hook. Exit 0 if stop_hook_active, or if no harness file changed since the
-             last run. Otherwise exit 2 with errors on stderr. Budgets are warnings here.
+  stop       For a Stop hook. Exit 0 if stop_hook_active, or if neither a harness file (nor, in the
+             experiment profile, a record) nor the project's file list changed since the last run;
+             a source file's content alone doesn't count. Otherwise exit 2 with errors on stderr.
+             Budgets are warnings here.
   post-edit  For a PostToolUse hook on Edit|Write|MultiEdit. Only errors that involve the edited
              file; exit 0 at once for files outside the harness. Exit 2 with errors on stderr
              (shown to Claude after the edit; nothing is blocked). Budgets are left to ci.
@@ -56,7 +59,7 @@ import subprocess
 import sys
 import tempfile
 
-HARNESS_LINT_VERSION = "0.4.0"
+HARNESS_LINT_VERSION = "0.4.1"
 
 CLAUDE_MD_BUDGET = 150
 RULE_BUDGET = 50
@@ -67,7 +70,7 @@ class Profile:
     """What differs between the two skills' harnesses. Everything else is common."""
 
     def __init__(self, name, claude_budget, doc_budget, routed_docs, pointer, reference_doc, records,
-                 record_budgets=(), registry_path_headers=("path",)):
+                 terms, record_budgets=(), registry_path_headers=("path",)):
         self.name = name
         self.claude_budget = claude_budget
         self.doc_budget = doc_budget
@@ -77,12 +80,50 @@ class Profile:
         self.records = records  # experiments/ records: X checks, stop fingerprint
         self.record_budgets = record_budgets  # (regex on repo-relative path, budget, severity cap or None)
         self.registry_path_headers = registry_path_headers  # registry tables: path column header
+        self.terms = terms  # wording that differs by profile; see say()
 
+
+# Every word that differs by profile lives here: messages and report text use {key} placeholders,
+# filled in by say(). {ref} (the reference doc's file name) and {docs} (the docs folder) are added
+# there. The project profile's values reproduce project-harness's wording exactly.
+PROJECT_TERMS = {
+    "pointer_target": "an arch-*.md doc",
+    "its_doc": "its arch doc",
+    "the_doc": "the arch doc",
+    "routed_doc": "arch doc",
+    "names_in": "Names in",
+    "docs_keep_up": "Arch docs keep up",
+    "later": "a later phase",
+    "planned": "planned",
+    "registry": "File Map",
+    "registry_tables": "File Map",
+    "registry_lacks_status": "File Map has no Status column",
+    "statuses": "built, planned, planned (Phase N), generated or external",
+    "row_statuses": "planned, generated or external",
+    "row_statuses_slash": "planned / generated / external",
+}
+EXPERIMENT_TERMS = {
+    "pointer_target": "a doc in `{docs}/`",
+    "its_doc": "its doc",
+    "the_doc": "the doc",
+    "routed_doc": "top-level doc",
+    "names_in": "Key Symbols in",
+    "docs_keep_up": "Docs keep up",
+    "later": "a later experiment",
+    "planned": "planned (EXP-NNN)",
+    "registry": "Directory Map",
+    "registry_tables": "Directory Map or Artifacts",
+    "registry_lacks_status": "Directory Map and Artifacts tables have no Status column",
+    "statuses": "built, planned (EXP-NNN), generated or external",
+    "row_statuses": "planned (EXP-NNN), generated or external",
+    "row_statuses_slash": "planned (EXP-NNN) / generated / external",
+}
 
 PROFILES = {
-    "project": Profile("project", CLAUDE_MD_BUDGET, ARCH_BUDGET, "arch", "arch", "arch-reference.md", False),
+    "project": Profile("project", CLAUDE_MD_BUDGET, ARCH_BUDGET, "arch", "arch", "arch-reference.md", False,
+                       PROJECT_TERMS),
     "experiment": Profile(
-        "experiment", 120, 500, "all", "doc", "code-map.md", True,
+        "experiment", 120, 500, "all", "doc", "code-map.md", True, EXPERIMENT_TERMS,
         # An EXP file is a finished record: over budget is a warning, since the fix would rewrite
         # history. FINDINGS.md is a living doc with an archive procedure, so its budget is an error.
         record_budgets=((re.compile(r"^experiments/EXP-[^/]+\.md$"), 80, "warning"),
@@ -105,10 +146,12 @@ RETRACTED_ROW = re.compile(r"\u26a0[^|]*\bretracted\b|STALE\?", re.IGNORECASE)
 
 MARK_START = "<!-- harness:invariants:start -->"
 MARK_END = "<!-- harness:invariants:end -->"
-# Legacy (v0.1-0.2) marker for a rule whose code a later phase builds. Still honored; new harnesses
-# mark the folder `planned` in the arch-reference.md File Map instead.
+# Legacy (project-harness v0.1-0.2) marker for a rule whose code a later phase builds. Still honored;
+# new harnesses mark the folder `planned` in the path registry instead (see PROJECT_TERMS /
+# EXPERIMENT_TERMS for each profile's table and status words).
 MARK_PLANNED = "<!-- harness:planned -->"
-# Status column values in the File Map: built, planned, planned (Phase N), generated, external.
+# Status column values in the path registry: built, planned, planned (Phase N) (project),
+# planned (EXP-NNN) (experiment), generated, external.
 REGISTRY_STATUS = re.compile(r"^(built|planned|generated|external)\b(?:\s*\(\s*phase\s*(\d+)\s*\))?",
                              re.IGNORECASE)
 PHASE_DONE = re.compile(r"\b(done|complete|completed|finished|shipped)\b|\u2705", re.IGNORECASE)
@@ -583,6 +626,10 @@ class Harness:
         return rel.startswith(self.docs_dir.rstrip("/") + "/") or rel.startswith(".claude/rules/")
 
     def harness_fingerprint(self):
+        """What stop mode compares between turns: the content of every harness doc and record, plus
+        the project's file list (paths only, the same walk E4 and E6 use). A deleted or renamed
+        source file can break a rule glob (E4) or a path a doc names (E6) without any doc changing;
+        a source file's content can't, so content edits alone don't trigger a re-check."""
         h = hashlib.sha256()
         h.update(HARNESS_LINT_VERSION.encode())
         h.update(self.docs_dir.encode())
@@ -590,6 +637,9 @@ class Harness:
             h.update(self.rel(p).encode())
             with open(p, "rb") as f:
                 h.update(hashlib.sha256(f.read()).digest())
+        h.update(b"\x00files\x00")
+        for rel in self.files():
+            h.update(rel.encode() + b"\x00")
         return h.hexdigest()
 
 
@@ -719,6 +769,15 @@ def normalize_invariants(lines):
     return sorted(out)
 
 
+def say(h, text):
+    """Fill a message template's {key} placeholders with the profile's terms, then {ref} and {docs}.
+    Other braces (format's {} or a glob's {a,b}) are left alone."""
+    terms = h.profile.terms
+    text = re.sub(r"\{(\w+)\}", lambda m: terms.get(m.group(1), m.group(0)), text)
+    extra = {"ref": h.reference_name, "docs": h.docs_dir}
+    return re.sub(r"\{(\w+)\}", lambda m: extra.get(m.group(1), m.group(0)), text)
+
+
 def rule_pointer(text, h=None):
     """The doc a rule guards: the last backticked arch-*.md in its body (project profile), or the
     last backticked doc in the docs folder, as `docs/<name>.md` or a bare `<name>.md` that exists
@@ -759,9 +818,7 @@ def check_e1(h, findings):
         pointer = rule_pointer(text, h)
         if not pointer:
             findings.append(Finding("E1", "error", h.rel(rule),
-                                    "has invariant markers but no pointer to {}".format(
-                                        "an arch-*.md doc" if h.profile.pointer == "arch"
-                                        else "a doc in `{}/`".format(h.docs_dir))))
+                                    say(h, "has invariant markers but no pointer to {pointer_target}")))
             continue
         doc = h.resolve_doc(pointer)
         if not doc:
@@ -790,8 +847,7 @@ def check_e1(h, findings):
             if not parts:
                 parts.append("same lines, different counts")
             findings.append(Finding("E1", "error", h.rel(rule),
-                                    "invariants differ from its {}doc. ".format(
-                                        "arch " if h.profile.pointer == "arch" else "") + " | ".join(parts),
+                                    say(h, "invariants differ from {its_doc}. ") + " | ".join(parts),
                                     related=[h.rel(rule), h.rel(doc)]))
     for doc in h.arch_docs():
         block, err = invariant_block(read_text(doc))
@@ -830,7 +886,8 @@ def check_e2_e3(h, findings, claude_lines, deferred):
 
 
 # ---------------------------------------------------------------------------
-# Path registry: the File Map in arch-reference.md with a Status column
+# Path registry: tables with a Path (or, experiment profile, Where) column and a Status column in the
+# reference doc: the File Map in arch-reference.md, or Directory Map and Artifacts in code-map.md
 
 
 class RegistryRow:
@@ -980,8 +1037,8 @@ def check_registry(h, findings, registry):
         return
     for lineno, text in registry.problems:
         findings.append(Finding("E6", "warning", "{}:{}".format(registry.rel, lineno),
-                                "unknown status `{}`; use built, planned, planned (Phase N), generated "
-                                "or external".format(text), related=[registry.rel]))
+                                say(h, "unknown status `{}`; use {statuses}").format(text),
+                                related=[registry.rel]))
     files = None
     for row in registry.planned_rows():
         if row.is_glob:
@@ -1035,8 +1092,8 @@ def check_e4(h, findings, claude_text, registry):
             findings.append(Finding("E4", "error", h.rel(rule),
                                     "no `paths` pattern matches any file, so this rule never loads: "
                                     + ", ".join("`{}`".format(g.pattern) for g in globs)
-                                    + ". If a later phase builds this code, mark its folder `planned` in the "
-                                      "File Map of {}".format(h.reference_name)))
+                                    + say(h, ". If {later} builds this code, mark its folder `{planned}` in the "
+                                             "{registry} of {ref}")))
         else:
             for g, hit in zip(globs, hits):
                 if not hit:
@@ -1189,15 +1246,15 @@ def check_e6(h, findings, claude_text, deferred, registry, done):
         elif registry:
             findings.append(Finding(
                 "E6", "warning", where,
-                "`{}` does not exist and isn't in the {} File Map: add a row (planned, generated or "
-                "external), or mark the line `{}`".format(path, registry.rel, MARK_IGNORE),
+                say(h, "`{}` does not exist and isn't in the {} {registry_tables}: add a row ({row_statuses}), "
+                    "or mark the line `{}`").format(path, registry.rel, MARK_IGNORE),
                 related=[h.rel(doc)]))
         else:
             findings.append(Finding(
                 "E6", "warning", where,
-                "`{}` does not exist and was never committed (planned, generated, or outside the "
-                "repo?). Add a Status column to the {} File Map to register it, or mark "
-                "the line `{}`".format(path, h.reference_name, MARK_IGNORE),
+                say(h, "`{}` does not exist and was never committed (planned, generated, or outside the "
+                    "repo?). Add a Status column to the {ref} {registry_tables} to register it, or mark "
+                    "the line `{}`").format(path, MARK_IGNORE),
                 related=[h.rel(doc)]))
 
 
@@ -1978,14 +2035,14 @@ def check_w3(h, findings):
 # Report mode
 
 CHECK_TITLES = {
-    "E1": "Rule invariants match the arch doc",
+    "E1": "Rule invariants match {the_doc}",
     "E2": "Routing rows point at real files",
-    "E3": "Every arch doc has a routing row",
+    "E3": "Every {routed_doc} has a routing row",
     "E4": "Rule paths match files",
     "E5": "Line budgets",
     "E6": "Paths named in docs exist",
-    "W1": "Names in arch-reference.md exist in code",
-    "W2": "Arch docs keep up with their code",
+    "W1": "{names_in} {ref} exist in code",
+    "W2": "{docs_keep_up} with their code",
     "X1": "LOG verdicts match EXP files",
     "X2": "Every REJECT is in REJECTED.md",
     "X3": "Retracted numbers are gone from Status",
@@ -1994,15 +2051,15 @@ CHECK_TITLES = {
     "W3": "Auto memory holds no repo facts",
 }
 NEXT_STEPS = {
-    "E1": "Make the rule's marked invariants and the arch doc's marked Invariants block say the same thing.",
+    "E1": "Make the rule's marked invariants and {the_doc}'s marked Invariants block say the same thing.",
     "E2": "Fix the routing row, or list the file under Deferred Components if it's coming later.",
     "E3": "Add a routing row in CLAUDE.md for each listed doc.",
-    "E4": "Fix the glob, or mark the folder `planned` in the File Map if a later phase builds it.",
+    "E4": "Fix the glob, or mark the folder `{planned}` in the {registry} if {later} builds it.",
     "E5": "Split the file per the budget table, leaving a routing row behind.",
-    "E6": "Errors: fix the stale path. Warnings: add a File Map row (planned / generated / external), "
+    "E6": "Errors: fix the stale path. Warnings: add a {registry_tables} row ({row_statuses_slash}), "
           "flip planned rows that now exist to built, or mark a deliberate mention `<!-- harness:ignore -->`.",
-    "W1": "Check each name: update arch-reference.md if it was renamed or removed.",
-    "W2": "Re-read the arch doc against recent changes; editing it resets the count.",
+    "W1": "Check each name: update {ref} if it was renamed or removed.",
+    "W2": "Re-read {the_doc} against recent changes; editing it resets the count.",
     "X1": "Errors: fix whichever side is wrong (the EXP file is the full record). Warnings: a LOG row "
           "with no EXP file is fine for history; say so in the Audit Log once.",
     "X2": "Add a REJECTED.md row for each listed EXP: idea, EXP, why, when it might be worth retrying.",
@@ -2015,16 +2072,6 @@ NEXT_STEPS = {
     "W3": "Show each line to the human; delete the ones that copy a repo fact (status, score, verdict, "
           "budget, deadline). Pointers and machine notes stay. Never edit memory without the human.",
 }
-
-
-def profile_text(h, text):
-    """Report wording for the profile: the experiment profile's reference doc is code-map.md, and its
-    rules point at any doc, not just arch docs."""
-    text = text.replace("arch-reference.md", h.reference_name)
-    if h.profile.records:
-        text = (text.replace("Names in ", "Key Symbols in ")
-                .replace("Arch docs keep up", "Docs keep up").replace("the arch doc", "the doc"))
-    return text
 
 
 def mode_report(h):
@@ -2044,8 +2091,8 @@ def mode_report(h):
             ", ".join("{} {}".format(counts[k], k) for k in ("built", "planned", "generated", "external") if k in counts)
             or "none with a status"))
     else:
-        out.append("Path registry: none. The {} File Map has no Status column, so E6 falls "
-                   "back to git history.".format(h.reference_name))
+        out.append(say(h, "Path registry: none. The {ref} {registry_lacks_status}, so E6 falls "
+                          "back to git history."))
     stats = getattr(h, "record_stats", None)
     if stats:
         out.append("Experiment records: {log_rows} LOG row(s) with an EXP id, {compared} verdict(s) compared "
@@ -2069,9 +2116,9 @@ def mode_report(h):
             continue
         for code in sorted({f.code for f in group}):
             items = [f for f in group if f.code == code]
-            out.append("### {} {} ({})".format(code, profile_text(h, CHECK_TITLES.get(code, "")), len(items)))
+            out.append("### {} {} ({})".format(code, say(h, CHECK_TITLES.get(code, "")), len(items)))
             out.append("")
-            out.append("Next: " + profile_text(h, NEXT_STEPS.get(code, "")))
+            out.append("Next: " + say(h, NEXT_STEPS.get(code, "")))
             out.append("")
             out.extend("- `{}`: {}".format(f.path, f.message) for f in items)
             out.append("")

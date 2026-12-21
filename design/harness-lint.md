@@ -337,3 +337,64 @@ Done in the skill:
 Next: the six repos upgrade one at a time ("upgrade harness"), each with the human confirming the
 drafted code-map rows, any E1 mismatch, and a Verdict vocabulary where the project uses its own
 words.
+
+### Shared file 0.4.1 (2026-12-21)
+
+Two fixes from the shared-file work order, made in experiment-harness and copied here
+byte-identical (sha256 `63ef7412…`). Both repos' suites pass: 208 tests, Python 3.9.6 and 3.15.2.
+
+**1. Stop mode missed staleness caused by code changes.** `harness_fingerprint()` hashed only the
+content of harness docs and records. Deleting `eval/metric.py`, `requirements.txt` and
+`src/models/gru.py` from the experiment fixture left `stop` at exit 0 while `ci` failed with three
+E4 errors. Fix: the fingerprint also hashes the project's file list, as sorted relative paths with
+no content, from `Harness.files()`. That's the same walk and skip list E4/E6 use, cached, so a
+re-check doesn't walk twice. A content-only source edit leaves the fingerprint unchanged; a new
+unrelated file changes it, triggering a quiet re-check. New tests (both profiles):
+
+- delete a globbed file → exit 2 with E4
+- delete a path under a `built` registry row → E6
+- content-only edit → exit 0 with the fingerprint unchanged
+- new unrelated file → exit 0 with the fingerprint changed
+- deletion reported once
+- `stop_hook_active` still exits 0
+
+`test_code_change_alone_does_not_trigger` now edits `page.tsx` instead of deleting it.
+
+Timing (`stop`, subprocess, cold Python):
+
+| Repo | Profile | Files | Unchanged | Re-check |
+|---|---|---|---|---|
+| ag_std | experiment | 1,862 | 0.11 s | 0.20 s |
+| battlecode | experiment | 899 | 0.10 s | 0.25 s |
+| hashed | experiment | 519 | 0.10 s | 0.17 s |
+| namethat | experiment | 504 | 0.10 s | 0.21 s |
+| OpenWeights | experiment | 146 | 0.10 s | 0.12 s |
+| wunderRNN | experiment | 4,028 | 0.14 s | 0.91 s |
+| crypto | project | 1,762 | 0.11 s | 0.22 s |
+| Company | project | 118 | 0.10 s | 0.15 s |
+| lsat | project | 142 | 0.09 s | 0.13 s |
+| trading-agent | project | 122 | 0.10 s | 0.14 s |
+| chainseal | project | 172 | 0.10 s | 0.11 s |
+
+The re-check exits 2 on crypto and lsat because of their known E6 errors.
+
+**2. Experiment-profile messages used project-harness terms.** E4 told Claude to "mark its folder
+`planned` in the File Map of code-map.md" if "a later phase" builds it. code-map.md has no File Map
+and the experiment harness has no phases. All profile-dependent wording now lives in
+`PROJECT_TERMS` / `EXPERIMENT_TERMS`. Messages, the report's titles and Next lines, and the
+registry line use `{key}` placeholders filled by `say(h, text)`, which also fills `{ref}` and
+`{docs}`. That replaces `profile_text()` and the inline E1 branches.
+
+| | project | experiment |
+|---|---|---|
+| Registry | File Map (arch-reference.md) | Directory Map / Artifacts (code-map.md) |
+| Future work | a later phase | a later experiment |
+| Planned status | `planned` / `planned (Phase N)` | `planned (EXP-NNN)` |
+
+Project-profile output was compared with 0.4.0 on crypto, Company, lsat, trading-agent and
+chainseal (`ci --warnings`, `report`): identical apart from the version string. Experiment reports
+on the six experiment repos no longer contain "File Map" or "phase". New tests:
+`TestProjectWordingUnchanged` (the exact 0.4.0 strings) and `TestExperimentWording`.
+
+Out of scope, for later: a CI step comparing the shared file's hash across the two repos, and a
+git pre-commit hook template.

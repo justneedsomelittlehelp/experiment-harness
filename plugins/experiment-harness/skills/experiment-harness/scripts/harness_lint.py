@@ -10,8 +10,10 @@ Two profiles share the common checks (E1-E6, W1, W2, the modes):
   experiment  experiment-harness: docs/ with code-map.md, every top-level doc routed, EXP and
               FINDINGS budgets, and the experiment-record checks below.
 --profile auto (the default) picks experiment when experiments/LOG.md, code-map.md or task-spec.md
-exists, else project. In the project profile every check behaves exactly as in project-harness's
-copy (COMMON_BASE below), so the two scripts can be merged into one file.
+exists, else project. Hooks and CI should pass --profile explicitly.
+
+This one file ships in both skills (project-harness and experiment-harness). Keep the two copies
+byte-identical: fix it in one repo, copy it to the other, run both test suites.
 
 Experiment-record checks (experiment profile; never run in post-edit, never edit records):
   X1  A LOG.md row's verdict matches its EXP file's Verdict section (error only when both parse)
@@ -54,8 +56,7 @@ import subprocess
 import sys
 import tempfile
 
-HARNESS_LINT_VERSION = "0.1.0-eh"
-COMMON_BASE = "0.3.0"  # project-harness harness_lint.py version whose common checks this copy carries
+HARNESS_LINT_VERSION = "0.4.0"
 
 CLAUDE_MD_BUDGET = 150
 RULE_BUDGET = 50
@@ -613,8 +614,8 @@ def clean_path_token(token):
 
 
 def split_row(line):
-    cells = line.strip().strip("|").split("|")
-    return [c.strip() for c in cells]
+    """Cells of a markdown table row; `\\|` stays inside its cell."""
+    return split_record_row(line)
 
 
 def routing_rows(lines):

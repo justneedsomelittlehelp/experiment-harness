@@ -1,7 +1,7 @@
-"""Tests for plugins/experiment-harness/skills/experiment-harness/scripts/harness_lint.py: the common
-checks (E1-E6, W1, W2, modes), ported unchanged from project-harness tests/test_harness_lint.py
-(89 tests at project-harness 89af2d2). They run in the `project` profile; experiment-profile and X-check
-tests live in test_harness_lint_experiment.py.
+"""Copied from project-harness tests/ (only SCRIPT and this note changed); keep the two copies in sync.
+
+Tests for harness_lint.py in the `project` profile: the common checks (E1-E6, W1, W2, modes) and
+TestSharedFixes. Experiment-profile tests live in test_harness_lint_experiment.py.
 
 Run from the repo root:  python3 -m unittest discover -s tests -v
 
@@ -588,6 +588,39 @@ class TestRegistryE6(RegistryCase):
         self.registry(("src/payments/", "built"))
         self.mention("See `~/.claude/projects/x/memory/MEMORY.md` and `/etc/hosts.json`.")
         self.assertEqual(self.findings(), [])
+
+
+class TestSharedFixes(RegistryCase):
+    """Common-code fixes that came from experiment-harness's dry runs (shared file 0.4.0)."""
+
+    def test_placeholder_rows_cover_their_instances(self):
+        self.registry(("data/<name>/", "generated"), ("probes/probeNNN/", "planned (Phase 4)"))
+        self.mention("Writes `data/games/out.csv` and `probes/probe042/run.json`.")
+        self.assertEqual(self.findings(), [])
+
+    def test_folder_row_does_not_claim_bare_names(self):
+        self.registry(("src/payments/", "built"), ("data/*/", "generated"))
+        self.mention("Reads `games.csv`.")
+        self.assertEqual(self.codes(), [])
+        self.assertEqual(self.codes("warning"), ["E6"])  # unregistered, not hidden by `data/*/`
+
+    def test_bare_name_still_matches_file_glob_row(self):
+        self.registry(("data/*.csv", "generated"))
+        self.mention("Reads `games.csv`.")
+        self.assertEqual(self.findings(), [])
+
+    def test_built_pattern_row_is_not_proof(self):
+        self.registry(("data/*.csv", "built"))
+        self.mention("Reads `data/export.csv`.")
+        self.assertEqual(self.codes(), [])  # a missing instance of a pattern goes to the git rule
+
+    def test_shell_variables_and_elisions_skipped(self):
+        self.mention("Writes `out/packages_$TAG.json` and `archive/\u2026/RELEASE.md`.")
+        self.assertEqual(self.findings(), [])
+
+    def test_escaped_pipe_stays_in_routing_cell(self):
+        self.edit("CLAUDE.md", "| Payments, webhooks |", "| Payments \\| webhooks |")
+        self.assertEqual(self.codes(), [])
 
 
 class TestRegistryE4(RegistryCase):

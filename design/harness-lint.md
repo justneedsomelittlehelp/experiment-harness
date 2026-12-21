@@ -28,9 +28,13 @@ Decisions taken before stage 1 (the human, 2026-12-21, "as recommended"):
 
 `--profile auto` (default) picks `experiment` when `experiments/LOG.md`, `{docs}/code-map.md` or
 `{docs}/task-spec.md` exists. In the `project` profile every check behaves as in project-harness's
-copy: its 89 tests are ported unchanged (`tests/test_harness_lint.py`) and pass. So the two scripts
-can be merged into one shipped file. `COMMON_BASE = "0.3.0"` records which project-harness version
-the common code matches; `HARNESS_LINT_VERSION = "0.1.0-eh"`.
+copy: its 89 tests are ported unchanged (`tests/test_harness_lint.py`) and pass.
+
+**Shared since 2026-12-21 (v0.2.1 here, project-harness v1.7.1):** both skills ship one
+byte-identical `harness_lint.py`, `HARNESS_LINT_VERSION = "0.4.0"`. Hooks and CI pass `--profile`
+explicitly. Sync rule: fix it in either repo, copy the file to the other, and run both test suites
+there. Both repos carry the same two test files, differing only in `SCRIPT`: 95 project-profile
+tests (the 89 plus TestSharedFixes) and 96 experiment-profile tests.
 
 ## Experiment-record checks
 

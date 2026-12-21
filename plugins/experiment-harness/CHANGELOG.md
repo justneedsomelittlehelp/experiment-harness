@@ -2,6 +2,14 @@
 
 Versions of the `experiment-harness` skill.
 
+### v0.2.1
+
+- **One shared lint file.** `scripts/harness_lint.py` is now byte-identical to project-harness
+  v1.7.1's copy, `HARNESS_LINT_VERSION` 0.4.0. Fix it in either repo, copy it to the other, and run
+  both test suites.
+- Routing tables keep an escaped `\|` inside its cell. This was a latent bug in the common code.
+- Tests: 191, both suites, the same files in both repos apart from the script path.
+
 ### v0.2.0
 
 **Harness lint.** `scripts/harness_lint.py` is a Python 3 standard-library script with no LLM calls

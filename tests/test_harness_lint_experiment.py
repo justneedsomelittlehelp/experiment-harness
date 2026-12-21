@@ -1,4 +1,6 @@
-"""Experiment-profile tests for harness_lint.py: profile detection, the experiment-harness layout
+"""Also copied into project-harness tests/ (only SCRIPT changed there); keep the two copies in sync.
+
+Experiment-profile tests for harness_lint.py: profile detection, the experiment-harness layout
 (docs/ with code-map.md, every top-level doc routed, EXP/FINDINGS budgets), the verdict parser, and
 the experiment-record checks X1/X2.
 
